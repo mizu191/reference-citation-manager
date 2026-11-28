@@ -146,4 +146,6 @@ DOCX 优先使用 `python-docx`；不可用时只读解包提取并交付 Markdo
 python3 tests/test_skill.py
 ```
 
-测试覆盖范围展开、CRLF、参考文献区/代码/链接排除、缺映射失败、正文—文末同步、CSL/APA、DOCX 回读、语义二遍复核与失败结果。附近非触发请求示例：“只润色这一段语言，不处理任何引用”。
+测试覆盖范围展开、CRLF、参考文献区/代码/链接排除、缺映射失败、正文—文末同步、CSL/APA、DOCX 回读、语义二遍复核、提交资源白名单与失败结果。附近非触发请求示例：“只润色这一段语言，不处理任何引用”。
+
+向挑战平台提交时，先用 `python3 scripts/package_skill.py --output /app/work/skill-package` 生成干净目录；`.gitignore`、`.git`、缓存和不支持的文件类型不得进入 `outputs/` 或 `results/`。

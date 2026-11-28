@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Local regression tests; these fixtures are public examples, not official cases."""
 import json
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import citation_engine as ce
 import run_case as rc
+import package_skill as ps
 
 
 def ref(key, title, family="Smith", given="A B", year="2020", doi="", **kw):
@@ -154,6 +156,25 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(full.count("参考文献"), 1)
         self.assertEqual(len(reopened.tables), 1)
         self.assertIn("表内引用[1]", reopened.tables[0].cell(0, 0).text)
+
+    def test_packaging_excludes_unsupported_resources(self):
+        root = ROOT / "tests" / "_tmp_package"
+        if root.exists():
+            shutil.rmtree(root)
+        source = root / "source"
+        (source / "scripts").mkdir(parents=True)
+        (source / "SKILL.md").write_text("---\nname: test-skill\ndescription: test\n---\n", encoding="utf-8")
+        (source / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
+        (source / "scripts" / "a.py").write_text("print('ok')\n", encoding="utf-8")
+        (source / "unsupported.bin").write_bytes(b"not packaged")
+        output = root / "staged"
+        copied = ps.package_skill(source, output)
+        self.assertIn(Path("SKILL.md"), copied)
+        self.assertIn(Path("scripts/a.py"), copied)
+        self.assertFalse((output / ".gitignore").exists())
+        self.assertFalse((output / "unsupported.bin").exists())
+        with self.assertRaises(ValueError):
+            ps.package_skill(source, output)
 
     def test_runner_failure_is_honest(self):
         root = ROOT / "tests" / "_tmp_failure"

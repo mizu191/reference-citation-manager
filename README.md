@@ -35,7 +35,8 @@ citation-manager/
 ├── README.md
 ├── scripts/
 │   ├── citation_engine.py      # 原子操作与一致性同步引擎
-│   └── run_case.py             # 端到端入口、发现/快照/决策/审计/结果
+│   ├── run_case.py             # 端到端入口、发现/快照/决策/审计/结果
+│   └── package_skill.py        # 官网提交白名单打包，排除 .gitignore 等资源
 ├── resources/
 │   └── style_rules.json
 ├── examples/
@@ -76,6 +77,16 @@ python3 tests/test_skill.py
 ```
 
 当前公开测试覆盖范围引用、排除规则、缺映射失败、同步审计、CSL/APA、DOCX 回读、语义二遍复核及诚实失败。测试使用本仓库公开 fixture，不是官方固定案例或预提交答案。
+
+## 官网提交打包
+
+官网预检不接受 `.gitignore` 等未声明资源。保留 GitHub 仓库的 `.gitignore`，但用白名单另行生成提交目录；目标目录必须为空，避免静默覆盖：
+
+```bash
+python3 scripts/package_skill.py --output /app/work/skill-package
+```
+
+随后把该目录同时作为 Playground CLI 的 `--outputs` 与 `--skill` 输入，确保 `outputs/SKILL.md` 和 `results/SKILL.md` 均存在。不要直接打包含 `.git`、缓存或测试临时目录的工作副本。
 
 ## 维护
 
