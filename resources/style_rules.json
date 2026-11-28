@@ -1,0 +1,82 @@
+{
+  "version": "2.0",
+  "description": "参考文献格式映射、去重判据与核验规则（与 scripts/citation_engine.py v2 实现对应）",
+  "styles": {
+    "gbt7714-2015": {
+      "name": "GB/T 7714-2015 顺序编码制",
+      "citation_marker": "上标或方括号 [n]，按正文首次出现顺序编号，重复引用沿用首次编号",
+      "type_markers": {
+        "article": "[J]",
+        "book": "[M]",
+        "inbook": "[M]",
+        "thesis": "[D]",
+        "conference": "[C]",
+        "patent": "[P]",
+        "web": "[EB/OL]",
+        "preprint": "[EB/OL]",
+        "report": "[R]",
+        "standard": "[S]",
+        "other": "[Z]"
+      },
+      "author_rule": {
+        "max_full": 3,
+        "more_than": "前3位后加“等”（中文语境）或“et al.”（英文语境）",
+        "separator": ", ",
+        "chinese_name": "姓+名连续书写"
+      },
+      "article_template": "作者. 题名[J]. 刊名, 年, 卷(期): 页码.",
+      "book_template": "作者. 书名[M]. 出版地: 出版者, 年: 页码.",
+      "thesis_template": "作者. 题名[D]. 城市: 培养单位, 年.",
+      "conference_template": "作者. 题名[C]//会议录名. 出版地: 出版者, 年: 页码.",
+      "web_template": "作者. 题名[EB/OL]. (发布日期)[引用日期]. URL.",
+      "punctuation": "中文文献全角标点；英文文献半角标点"
+    },
+    "apa7": {
+      "name": "APA 7th edition 著者-出版年制",
+      "citation_marker": "括号 (Author, Year)；叙述式 Author (Year)；3+作者 (First et al., Year)",
+      "article_template": "Author, A. A., & Author, B. B. (Year). Title. Journal Name, Vol(Issue), pages. https://doi.org/xxx",
+      "book_template": "Author, A. A. (Year). Title. Publisher.",
+      "author_rule": {
+        "max_full": 20,
+        "separator": ", ",
+        "and": "&",
+        "more_than_20": "前19位 + … + 末位"
+      },
+      "title_case": "期刊论文题名句首大写；刊名斜体",
+      "doi_rule": "有 DOI 必须给出 https://doi.org/DOI"
+    }
+  },
+  "dedup": {
+    "fingerprints": [
+      {"name": "doi_norm", "rule": "DOI 去前缀/去尾点/小写", "weight": "最高，命中即高置信合并"},
+      {"name": "title_author_year", "rule": "规范化题名 + 首作者姓 + 年份", "weight": "高，命中即高置信合并"},
+      {"name": "title_norm", "rule": "仅规范化题名", "weight": "中，命中标 flag_for_review（版本/勘误 vs 同名异文）"},
+      {"name": "title_fuzzy", "rule": "题名相似度 difflib >= 0.88", "weight": "中，标 flag_for_review"}
+    ],
+    "do_not_merge": "同名作者的不同文献（题名/DOI 均不同）绝不自动合并",
+    "explainability": "每条合并/保留决定都必须记录 reason 与 confidence"
+  },
+  "verify": {
+    "doi_regex": "^10\\.\\d{4,9}/[-._;()/:A-Za-z0-9]+$",
+    "crossref_endpoint": "https://api.crossref.org/works/{DOI}",
+    "match_weights": {"title": 3, "year": 1, "first_author": 1},
+    "verdicts": {
+      "match": "score >= 4",
+      "partial": "2 <= score < 4",
+      "mismatch": "score < 2",
+      "unresolved": "DOI 无法解析/无网络"
+    }
+  },
+  "reference_types": {
+    "article": ["journal", "article"],
+    "book": ["book", "monograph"],
+    "inbook": ["inbook", "incollection", "book chapter"],
+    "thesis": ["thesis", "phdthesis", "mastersthesis"],
+    "conference": ["conference", "inproceedings", "proceedings", "conference paper"],
+    "patent": ["patent"],
+    "web": ["web", "online", "misc", "electronic article"],
+    "preprint": ["preprint", "unpublished"],
+    "report": ["techreport", "report"],
+    "standard": ["standard"]
+  }
+}

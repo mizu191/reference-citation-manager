@@ -1,0 +1,18 @@
+{
+  "case_id": "EXAMPLE_CASE_01",
+  "task": "对示例稿件与文献库进行去重、正文—文末同步和逐论断来源复核。",
+  "output_contract": {
+    "fields": {
+      "case_id": {"type": "string"},
+      "status": {"type": "string"},
+      "summary": {"type": "string"},
+      "target_artifact": {"type": "object"},
+      "fact_source_map": {"type": "array"},
+      "changes": {"type": "array"},
+      "uncertainties": {"type": "array"},
+      "manual_review": {"type": "array"},
+      "material_gaps": {"type": "array"},
+      "errors": {"type": "array"}
+    }
+  }
+}

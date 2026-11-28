@@ -1,0 +1,33 @@
+{
+  "case_id": "EXAMPLE_CASE_01",
+  "status": "partial",
+  "summary": "【示意输出】真实公开示例运行会生成同步稿件、全量去重库与结构审计；由于稿件无原始编号文献区，旧号映射和论断语义关系仍需人工复核。",
+  "target_artifact": {
+    "manuscript": {"path": "/app/output/manuscript_revised.md", "format": "markdown", "source_format": "md"},
+    "references": {"path": "/app/output/references.txt", "format": "gbt7714"},
+    "library": {"path": "/app/output/library_normalized.json", "format": "json"},
+    "audit": {"path": "/app/output/audit.json", "format": "json"},
+    "provenance": {"path": "/app/output/provenance.json", "format": "json"}
+  },
+  "fact_source_map": [
+    {
+      "citation_id": "c001",
+      "claim": "蛋白质结构预测是计算生物学的重要问题[1]。",
+      "citation": "[1]",
+      "key": "jumper2021highly",
+      "source_ref": "Highly accurate protein structure prediction with AlphaFold",
+      "source_locator": "10.1038/s41586-021-03819-2",
+      "evidence": "已建立结构映射；尚未阅读原文完成语义核验",
+      "status": "unverified",
+      "reviewed_by": "none"
+    }
+  ],
+  "changes": [
+    {"action": "dedup", "detail": "5 条解析记录合并为 4 条", "location": "文献库", "before": 5, "after": 4, "reason": "vaswani2017attention 与 vaswani2017attention_preprint 的规范化 DOI 相同"},
+    {"action": "renumber", "detail": "按正文首次出现顺序同步正文与文末列表", "location": "全文", "before": 8, "after": 8, "reason": "统一 canonical key 数据模型"}
+  ],
+  "uncertainties": ["未复核的论断—来源语义关系保持 unverified"],
+  "manual_review": ["稿件无原参考文献区，旧号暂按去重后文献库顺序映射；必须人工复核"],
+  "material_gaps": [],
+  "errors": []
+}

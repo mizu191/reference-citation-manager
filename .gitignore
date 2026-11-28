@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/_tmp*/
+tests/tmp*/
+example_work/
+example_output/
+*.zip
+.DS_Store
