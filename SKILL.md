@@ -57,7 +57,8 @@ python3 /skills/weekly-skill/scripts/run_case.py \
 - `bibliography_key_map` 仅在自动映射错误时修正；同名作者的不同文献不能因作者相同而合并。
 - 新插入引用必须落在**具体论断句的句末标点之前**；一句多引按新编号升序，不把多个论断统一堆到段尾。
 - 数字、比例、他人观点、方法出处和具体结论需要来源；常识不强行插引。
-- `claim_reviews` 的 `citation_id + key` 必须对应队列中的每一对；未读来源填 `unverified`，只有题名相关填 `weak`，不能为了 `success` 伪造 `matched`。
+- `claim_reviews` 的 `citation_id + key` 必须对应队列中的每一对；未读来源填 `unverified`，只有题名相关填 `weak`，不能为了 `success` 伪造 `matched`。第二遍插入新引用使 `citation_id` 位移时，唯一 `key` 可自动匹配；同一 key 出现多个论断时必须用 `claim` 精确区分。
+- 不需要在 `semantic_decisions.json` 里写 `status`。当结构审计通过、所有论断—来源对均已复核、无 `errors`、无 `manual_review` 时，脚本自动判定 `success`。
 - 对中置信去重和元数据冲突逐项给出保留/修改理由；没有证据就不合并、不补齐。
 
 ### 第三步：重跑并验收
@@ -118,6 +119,7 @@ python3 /skills/weekly-skill/scripts/run_case.py \
 - 文末表只列正文实际引用条目且顺序一致；未引用条目保留在 `library_normalized.json`，不能悄悄丢弃。
 - GB/T 7714：英文作者保留首字母，>3 位按语言用“等”或 `et al.`；页码 `--` 规范为 `-`；保留 DOI/URL 与文献类型；会议录用 proceedings/booktitle；引用日期只能来自输入，不伪造当天日期。
 - APA 7：DOI 优先于普通 URL；无卷号也不能丢页码；文献表按作者/年份/题名排序；>20 位作者用前 19 位 + 省略号 + 末位。
+- 目标样式由 `case.json` 的 `style/citation_style/target_style`、`task.md` 或 `resources.yaml` 中的 APA、GB/T、著者—出版年等关键词自动识别；APA 输出 author-year 正文引用与按字母序排列的无编号文献表，GB/T 输出顺序编码制。必要时用 `--style apa|gbt7714` 覆盖。
 
 ## 4. 原子工具（排障时使用）
 

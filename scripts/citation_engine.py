@@ -915,6 +915,86 @@ def audit_numeric_sync(result: Dict[str, Any]) -> Dict[str, Any]:
             "citation_points": len(citations), "cited_references": len(ordered)}
 
 
+def _apa_sort_key(ref: Dict[str, Any]) -> Tuple[str, str, str]:
+    fam = ""
+    for a in ref.get("authors") or []:
+        if a.get("family"):
+            fam = a["family"].strip().lower()
+            break
+    return (fam, ref.get("year") or "0", (ref.get("title") or "").lower())
+
+
+def _fmt_intext_apa(ref: Dict[str, Any]) -> str:
+    authors = ref.get("authors") or []
+    year = ref.get("year") or "n.d."
+    fams = [(a.get("family") or "").strip() for a in authors if (a.get("family") or "").strip()]
+    if not fams:
+        label = (ref.get("title") or "Anonymous").strip()[:60]
+    elif len(fams) == 1:
+        label = fams[0]
+    elif len(fams) == 2:
+        label = f"{fams[0]} & {fams[1]}"
+    else:
+        label = f"{fams[0]} et al."
+    return f"{label}, {year}"
+
+
+def synchronize_author_year(text: str, old_to_key: Dict[str, str],
+                            references: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Convert numeric body markers to APA author-year and one alphabetized list."""
+    section = split_reference_section(text)
+    body = section["body"]
+    by_key = {r.get("key"): r for r in references if r.get("key")}
+    citations: List[Dict[str, Any]] = []
+    pieces: List[str] = []
+    cursor = 0
+    for m in iter_body_citations(body):
+        old_nums = expand_citation_content(m.group(1))
+        missing = [n for n in old_nums if str(n) not in old_to_key]
+        if missing:
+            raise ValueError(f"unmapped citation number(s): {missing}")
+        keys: List[str] = []
+        for old in old_nums:
+            key = old_to_key[str(old)]
+            if key not in by_key:
+                raise ValueError(f"citation {old} resolves to unknown reference key: {key}")
+            if key not in keys:
+                keys.append(key)
+        keys = sorted(keys, key=lambda k: _apa_sort_key(by_key[k]))
+        marker = "(" + "; ".join(_fmt_intext_apa(by_key[k]) for k in keys) + ")"
+        pieces.append(body[cursor:m.start()])
+        pieces.append(marker)
+        cursor = m.end()
+        citations.append({"citation_id": f"c{len(citations) + 1:03d}", "raw": m.group(0),
+                          "new": marker, "position": m.start(),
+                          "claim": claim_sentence(body, m.start()), "keys": keys})
+    pieces.append(body[cursor:])
+    ordered_keys = sorted(by_key, key=lambda k: _apa_sort_key(by_key[k]))
+    # Bibliography keeps every cited key, alphabetized, without a sequence number.
+    cited = {k for c in citations for k in c["keys"]}
+    ordered_keys = [k for k in ordered_keys if k in cited]
+    bibliography = "\n".join(format_apa(by_key[k]) for k in ordered_keys)
+    heading = section["heading"] or "## 参考文献"
+    new_text = "".join(pieces).rstrip() + "\n\n" + heading.strip() + "\n\n" + bibliography + "\n"
+    return {"text": new_text, "bibliography": bibliography, "ordered_keys": ordered_keys,
+            "citations": citations, "reference_section_found": section["found"] == "true"}
+
+
+def audit_author_year(result: Dict[str, Any]) -> Dict[str, Any]:
+    errors: List[str] = []
+    citations = result.get("citations") or []
+    ordered = result.get("ordered_keys") or []
+    if len(ordered) != len(set(ordered)):
+        errors.append("文末列表含重复 key")
+    cited_keys = {k for c in citations for k in c.get("keys", [])}
+    if cited_keys != set(ordered):
+        errors.append("正文引用 key 集合与文末列表不一致")
+    if not citations:
+        errors.append("未检测到正文引用")
+    return {"ok": not errors, "errors": errors,
+            "citation_points": len(citations), "cited_references": len(ordered)}
+
+
 # ---------------------------------------------------------------------------
 # Formatting
 # ---------------------------------------------------------------------------
@@ -1441,9 +1521,13 @@ def cmd_sync(args) -> int:
         mapping = mapping["old_to_key"]
     data = json.loads(_read(args.library))
     entries = data.get("references") if isinstance(data, dict) else data
-    result = synchronize_numeric(text, {str(k): str(v) for k, v in mapping.items()}, entries,
-                                 style=args.style)
-    audit = audit_numeric_sync(result)
+    if args.style == "apa":
+        result = synchronize_author_year(text, {str(k): str(v) for k, v in mapping.items()}, entries)
+        audit = audit_author_year(result)
+    else:
+        result = synchronize_numeric(text, {str(k): str(v) for k, v in mapping.items()}, entries,
+                                     style=args.style)
+        audit = audit_numeric_sync(result)
     _write(args.output, result["text"])
     if args.bibliography:
         _write(args.bibliography, result["bibliography"] + "\n")
@@ -1524,7 +1608,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--output", required=True)
     a.add_argument("--bibliography")
     a.add_argument("--report")
-    a.add_argument("--style", default="gbt7714", choices=["gbt7714"])
+    a.add_argument("--style", default="gbt7714", choices=["gbt7714", "apa"])
     a.set_defaults(func=cmd_sync)
 
     a = sub.add_parser("make-result", help="assemble result.json")

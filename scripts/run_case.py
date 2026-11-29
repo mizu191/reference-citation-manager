@@ -261,6 +261,41 @@ def save_docx(sync: Dict[str, Any], source: Path, output: Path) -> str:
     return f"在原文档上更新 {replacements} 处正文引用并重建参考文献区；复杂域/上标需渲染复核"
 
 
+def render_docx_preview(source: Path, work: Path, output: Path) -> Dict[str, str]:
+    """Render a DOCX to PDF and a first-page PNG with an available renderer.
+
+    Returns empty dict when no renderer is installed; never fabricates a preview.
+    """
+    cmd = next((c for c in ("soffice", "libreoffice", "lowriter") if shutil.which(c)), None)
+    if not cmd:
+        return {}
+    try:
+        proc = subprocess.run([cmd, "--headless", "--convert-to", "pdf", "--outdir",
+                               str(work), str(source)], capture_output=True, text=True,
+                              timeout=240)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"DOCX preview renderer failed: {type(exc).__name__}", file=sys.stderr)
+        return {}
+    rendered = work / (source.stem + ".pdf")
+    if proc.returncode != 0 or not rendered.exists():
+        return {}
+    pdf_out = output / "manuscript_preview.pdf"
+    shutil.copy2(rendered, pdf_out)
+    preview: Dict[str, str] = {"pdf": str(pdf_out)}
+    pdftoppm = shutil.which("pdftoppm")
+    if pdftoppm:
+        prefix = work / "manuscript_preview"
+        png_proc = subprocess.run([pdftoppm, "-png", "-f", "1", "-l", "1", "-r", "100",
+                                   str(rendered), str(prefix)], capture_output=True, text=True,
+                                  timeout=120)
+        png_candidates = sorted(work.glob(prefix.name + "*.png"))
+        if png_proc.returncode == 0 and png_candidates:
+            png_out = output / "manuscript_preview.png"
+            shutil.copy2(png_candidates[0], png_out)
+            preview["png"] = str(png_out)
+    return preview
+
+
 def parse_original_references(text: str) -> List[Dict[str, Any]]:
     section = ce.split_reference_section(text)
     if not section["heading"]:
@@ -320,6 +355,25 @@ def apply_insertions(text: str, old_to_key: Dict[str, str],
     return text, old_to_key, errors
 
 
+def detect_style(case: Dict[str, Any], task_text: str, resources_text: str,
+                 explicit: Optional[str] = None) -> str:
+    if explicit and explicit != "auto":
+        return "apa" if explicit.lower() == "apa" else "gbt7714"
+    for key in ("style", "citation_style", "target_style", "reference_style", "format"):
+        value = str(case.get(key) or "").lower()
+        if "apa" in value:
+            return "apa"
+        if "gbt" in value or "gb/t" in value or "7714" in value:
+            return "gbt7714"
+    blob = (task_text + "\n" + resources_text + "\n" +
+            " ".join(walk_strings(case))).lower()
+    if re.search(r"apa|著者[\s-]?出版年|author[\s-]?year", blob):
+        return "apa"
+    if re.search(r"gbt|gb/t|7714|顺序编码|顺序引用", blob):
+        return "gbt7714"
+    return "gbt7714"
+
+
 def contract_fields(case: Dict[str, Any]) -> Dict[str, Any]:
     contract = case.get("output_contract") or case.get("outputContract") or {}
     if isinstance(contract, list):
@@ -347,17 +401,36 @@ def apply_contract(result: Dict[str, Any], case: Dict[str, Any]) -> List[str]:
 
 
 def merge_decisions(result: Dict[str, Any], decisions: Dict[str, Any]) -> None:
-    reviews = decisions.get("claim_reviews") or []
-    by_id = {(r.get("citation_id"), r.get("key")): r for r in reviews}
-    for fact in result.get("fact_source_map", []):
-        review = by_id.get((fact.get("citation_id"), fact.get("key")))
-        if not review:
+    reviews = [dict(r) for r in (decisions.get("claim_reviews") or [])]
+    by_id = {(r.get("citation_id"), r.get("key")): i for i, r in enumerate(reviews)}
+    by_claim_key = {(r.get("claim"), r.get("key")): i for i, r in enumerate(reviews)
+                    if r.get("claim")}
+    used: set = set()
+    assigned: set = set()
+    facts = result.get("fact_source_map", [])
+    for fi, fact in enumerate(facts):
+        key = fact.get("key")
+        idx = by_id.get((fact.get("citation_id"), key))
+        if idx is None:
+            idx = by_claim_key.get((fact.get("claim"), key))
+        if idx is None:
+            # Insertions may shift citation_id; accept an unambiguous key match.
+            candidates = [i for i, r in enumerate(reviews)
+                          if r.get("key") == key and i not in used]
+            same_key_facts = [j for j, f in enumerate(facts)
+                              if f.get("key") == key and j not in assigned]
+            if len(candidates) == 1 and len(same_key_facts) == 1:
+                idx = candidates[0]
+        if idx is None or idx in used:
             continue
+        review = reviews[idx]
         fact["status"] = review.get("status") or fact["status"]
         fact["evidence"] = review.get("evidence") or fact["evidence"]
         if review.get("source_excerpt"):
             fact["source_excerpt"] = review["source_excerpt"]
         fact["reviewed_by"] = "agent"
+        used.add(idx)
+        assigned.add(fi)
     for name in ("uncertainties", "manual_review", "material_gaps", "errors"):
         extra = decisions.get(name) or []
         result[name] = sorted(set((result.get(name) or []) + [str(x) for x in extra]))
@@ -387,6 +460,11 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     review: List[str] = []
 
     resources = Path(args.resources).resolve() if args.resources else None
+    task_text = ce._read(str(task_path)) if task_path.exists() else ""
+    resources_text = ce._read(str(resources)) if resources and resources.exists() else ""
+    style = detect_style(case, task_text, resources_text, args.style)
+    if decisions.get("style"):
+        style = "apa" if str(decisions["style"]).lower() == "apa" else "gbt7714"
     found = discover_materials(case, case_path, task_path if task_path.exists() else None, resources)
     manuscript_path = Path(args.manuscript).resolve() if args.manuscript else found["manuscript"]
     library_path = Path(args.library).resolve() if args.library else found["library"]
@@ -462,17 +540,28 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         if item["local"]["verdict"] == "invalid":
             review.append(f"文献 {item['key']} 本地核验异常，请修正或标记来源")
 
-    sync = ce.synchronize_numeric(text, old_to_key, deduped, style="gbt7714")
-    audit = ce.audit_numeric_sync(sync)
+    if style == "apa":
+        sync = ce.synchronize_author_year(text, old_to_key, deduped)
+        audit = ce.audit_author_year(sync)
+    else:
+        sync = ce.synchronize_numeric(text, old_to_key, deduped, style="gbt7714")
+        audit = ce.audit_numeric_sync(sync)
     ce._write_json(str(work / "sync_report.json"), sync)
     md_path = output / "manuscript_revised.md"
     ce._write(str(md_path), sync["text"])
     ce._write(str(output / "references.txt"), sync["bibliography"] + "\n")
     docx_note = None
-    if source_format == "docx":
+    previews: Dict[str, str] = {}
+    if source_format == "docx" and style == "gbt7714":
         docx_note = save_docx(sync, manuscript_path, output / "manuscript_revised.docx")
         if "unavailable" in docx_note:
             review.append(docx_note)
+        else:
+            previews = render_docx_preview(output / "manuscript_revised.docx", work, output)
+            if not previews:
+                gaps.append("未检测到 LibreOffice/soffice，DOCX 未生成 PDF/PNG 预览；请复核版式")
+    elif source_format == "docx" and style == "apa":
+        gaps.append("APA 稿件仅交付提取并同步后的 Markdown；DOCX 原文运行级样式与上标需渲染复核")
     elif source_format == "pdf":
         gaps.append("PDF 仅交付提取并同步后的 Markdown，未把文本伪装成 PDF；版式需人工复核")
     elif source_format == "tex":
@@ -490,17 +579,17 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     changes = [{"action": "dedup", "detail": f"{len(combined)} 条解析记录合并为 {len(deduped)} 条",
                 "location": "文献库", "before": len(combined), "after": len(deduped),
                 "reason": "DOI/题名+首作者+年份指纹；中置信歧义仅标记未合并"},
-               {"action": "renumber", "detail": "按正文首次出现顺序同步正文与文末列表",
+               {"action": "sync", "detail": f"按 {style} 同步正文与文末列表",
                 "location": "全文", "before": len(citations_before),
                 "after": len(sync["citations"]), "reason": "统一 canonical key 数据模型"}]
     for c in sync["citations"]:
         if c["raw"] != c["new"]:
-            changes.append({"action": "renumber", "detail": f"{c['raw']} → {c['new']}",
+            changes.append({"action": "sync", "detail": f"{c['raw']} → {c['new']}",
                             "location": c["claim"][:160], "before": c["raw"], "after": c["new"],
-                            "reason": "首次出现顺序与多引规范化"})
+                            "reason": "按目标样式重写正文引用"})
     artifacts = {"manuscript": {"path": str(md_path), "format": "markdown",
                                 "source_format": source_format},
-                 "references": {"path": str(output / "references.txt"), "format": "gbt7714"},
+                 "references": {"path": str(output / "references.txt"), "format": style},
                  "library": {"path": str(output / "library_normalized.json"), "format": "json",
                              "note": "全量去重记录，含未在正文引用的条目与别名映射"},
                  "audit": {"path": str(output / "audit.json"), "format": "json"},
@@ -508,11 +597,13 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     if source_format == "docx" and (output / "manuscript_revised.docx").exists():
         artifacts["manuscript_docx"] = {"path": str(output / "manuscript_revised.docx"),
                                        "format": "docx", "note": docx_note}
+    for kind, path in previews.items():
+        artifacts[f"preview_{kind}"] = {"path": path, "format": kind}
     status = "partial"
     result = ce.make_result(case_id, status, artifacts, fact_map, changes,
                             uncertainties=["未复核的论断—来源语义关系保持 unverified"],
                             manual_review=sorted(set(review)), material_gaps=gaps,
-                            errors=errors, summary="完成真实材料解析、去重、正文/文末同步与结构审计；语义复核见 review_queue.json。")
+                            errors=errors, summary=f"完成真实材料解析、去重、{style} 正文/文末同步与结构审计；语义复核见 review_queue.json。")
     merge_decisions(result, decisions)
     missing_contract = apply_contract(result, case)
     if missing_contract:
@@ -520,8 +611,9 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         result["status"] = "partial"
     facts = result.get("fact_source_map", [])
     unreviewed = [f["citation_id"] + ":" + f["key"] for f in facts if f["status"] == "unverified"]
-    if decisions.get("status") == "success" and audit["ok"] and not unreviewed \
-            and not result["errors"] and not result["manual_review"]:
+    semantic_complete = not unreviewed and all(f.get("reviewed_by") == "agent" for f in facts)
+    if audit["ok"] and semantic_complete and not result["errors"] \
+            and not result["manual_review"]:
         result["status"] = "success"
     else:
         result["status"] = "partial"
@@ -560,6 +652,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--manuscript")
     p.add_argument("--library")
     p.add_argument("--decisions")
+    p.add_argument("--style", choices=["auto", "gbt7714", "apa"], default="auto")
     p.add_argument("--case-id")
     p.add_argument("--network", action="store_true")
     args = p.parse_args(argv)

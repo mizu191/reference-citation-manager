@@ -79,6 +79,18 @@ class EngineTests(unittest.TestCase):
         self.assertIn("https://doi.org/10.1000/test", apa)
         self.assertNotIn("https://example.com", apa)
 
+    def test_author_year_sync_and_style_detection(self):
+        text = "甲先[2]，乙后[1]。\n\n# 参考文献\n[1] Alpha\n[2] Beta\n"
+        refs = [ref("a", "Alpha", family="Smith", given="A", year="2020"),
+                ref("b", "Beta", family="Jones", given="B", year="2021")]
+        sync = ce.synchronize_author_year(text, {"1": "a", "2": "b"}, refs)
+        self.assertIn("甲先(Jones, 2021)", sync["text"])
+        self.assertIn("乙后(Smith, 2020)", sync["text"])
+        self.assertTrue(ce.audit_author_year(sync)["ok"])
+        self.assertEqual(rc.detect_style({}, "请使用 APA 第 7 版。", ""), "apa")
+        self.assertEqual(rc.detect_style({"format": "APA"}, "", ""), "apa")
+        self.assertEqual(rc.detect_style({}, "按照 GB/T 7714 排版。", ""), "gbt7714")
+
 
 class RunnerTests(unittest.TestCase):
     def make_case(self, tmp):
@@ -125,6 +137,38 @@ class RunnerTests(unittest.TestCase):
         result2 = json.loads((out / "result.json").read_text(encoding="utf-8"))
         self.assertTrue(all(x["reviewed_by"] == "agent" for x in result2["fact_source_map"]))
         self.assertTrue(all(x["status"] == "weak" for x in result2["fact_source_map"]))
+        self.assertEqual(result2["status"], "success")
+
+    def test_runner_selects_apa_style_from_case(self):
+        root = ROOT / "tests" / "_tmp_apa"
+        root.mkdir(exist_ok=True)
+        root = self.make_case(root)
+        case = json.loads((root / "case.json").read_text(encoding="utf-8"))
+        case["style"] = "APA"
+        (root / "case.json").write_text(json.dumps(case), encoding="utf-8")
+        code = rc.main(["--case", str(root / "case.json"), "--task", str(root / "none.md"),
+                        "--manuscript", str(root / "draft.md"), "--library", str(root / "library.bib"),
+                        "--work", str(root / "work"), "--output", str(root / "out")])
+        self.assertEqual(code, 0)
+        revised = (root / "out" / "manuscript_revised.md").read_text(encoding="utf-8")
+        self.assertIn("(Smith, 2020)", revised)
+        self.assertIn("Alpha", revised)
+        result = json.loads((root / "out" / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["target_artifact"]["references"]["format"], "apa")
+
+    def test_claim_review_matches_unique_key_after_id_shift(self):
+        result = {"fact_source_map": [
+            {"citation_id": "c002", "claim": "甲[1]。", "key": "alpha", "status": "unverified",
+             "reviewed_by": "none"},
+            {"citation_id": "c002", "claim": "甲[1]。", "key": "beta", "status": "unverified",
+             "reviewed_by": "none"}]}
+        rc.merge_decisions(result, {"claim_reviews": [
+            {"key": "beta", "status": "matched", "evidence": "摘要支持", "source_excerpt": "B"},
+            {"key": "alpha", "status": "weak", "evidence": "题名相关"}]})
+        statuses = {f["key"]: f for f in result["fact_source_map"]}
+        self.assertEqual(statuses["alpha"]["status"], "weak")
+        self.assertEqual(statuses["beta"]["status"], "matched")
+        self.assertTrue(all(f["reviewed_by"] == "agent" for f in result["fact_source_map"]))
 
     def test_docx_roundtrip_when_python_docx_available(self):
         try:
