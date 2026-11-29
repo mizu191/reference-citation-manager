@@ -528,6 +528,10 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         else:
             old_to_key[str(old)] = key
     citations_before = ce.extract_citations(text, "numeric")["groups"]
+    # A complete explicit key map removes the fallback-order ambiguity.
+    cited_old = {str(n) for g in citations_before for n in g["numbers"]}
+    if overrides and cited_old and cited_old.issubset({str(k) for k in overrides}):
+        review[:] = [r for r in review if not r.startswith("稿件无原参考文献区")]
     max_old = max([n for g in citations_before for n in g["numbers"]] +
                   [int(x) for x in old_to_key] + [0])
     text, old_to_key, insertion_errors = apply_insertions(
@@ -611,6 +615,9 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         result["status"] = "partial"
     facts = result.get("fact_source_map", [])
     unreviewed = [f["citation_id"] + ":" + f["key"] for f in facts if f["status"] == "unverified"]
+    if not unreviewed:
+        result["uncertainties"] = [u for u in result.get("uncertainties", [])
+                                   if "未复核" not in str(u)]
     semantic_complete = not unreviewed and all(f.get("reviewed_by") == "agent" for f in facts)
     if audit["ok"] and semantic_complete and not result["errors"] \
             and not result["manual_review"]:

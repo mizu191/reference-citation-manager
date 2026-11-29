@@ -462,6 +462,12 @@ def parse_ris(text: str) -> List[Dict[str, Any]]:
     return entries
 
 
+ENDNOTE_TYPES = {
+    "17": "article", "6": "book", "7": "inbook", "9": "conference",
+    "5": "web", "4": "report", "12": "thesis", "32": "thesis",
+}
+
+
 def parse_endnote_xml(text: str) -> List[Dict[str, Any]]:
     """Minimal EndNote XML parser (record blocks with <record> ... </record>)."""
     entries: List[Dict[str, Any]] = []
@@ -474,8 +480,9 @@ def parse_endnote_xml(text: str) -> List[Dict[str, Any]]:
             m = re.search(rf"<{tag}>(.*?)</{tag}>", body, re.DOTALL)
             return m.group(1).strip() if m else ""
 
+        raw_type = grab("ref-type", block) or "other"
         fields["key"] = grab("rec-number", block) or ""
-        fields["type"] = grab("ref-type", block) or "other"
+        fields["type"] = ENDNOTE_TYPES.get(raw_type, raw_type)
         fields["title"] = grab("title", block) or ""
         fields["journal"] = grab("secondary-title", block) or ""
         fields["volume"] = grab("volume", block) or ""
@@ -1187,7 +1194,7 @@ def format_apa(ref: Dict[str, Any]) -> str:
         iss = ref.get("issue") or ""
         s = f"{a}{year}{t}. "
         if j:
-            s += f"*{j}*"
+            s += j
         if vol:
             s += (", " if j else "") + vol
             if iss:
@@ -1202,7 +1209,7 @@ def format_apa(ref: Dict[str, Any]) -> str:
 
     if typ in ("book", "inbook"):
         pub = ref.get("publisher") or ""
-        s = f"{a}{year}*{t}*. "
+        s = f"{a}{year}{t}. "
         if pub:
             s += f"{pub}. "
         if url:
@@ -1214,7 +1221,7 @@ def format_apa(ref: Dict[str, Any]) -> str:
         pages = ref.get("pages") or ""
         s = f"{a}{year}{t}. "
         if pub:
-            s += f"In *{pub}*"
+            s += f"In {pub}"
             if pages:
                 s += f" (pp. {pages})"
             s += ". "
@@ -1224,7 +1231,7 @@ def format_apa(ref: Dict[str, Any]) -> str:
 
     if typ == "thesis":
         school = ref.get("school") or ""
-        s = f"{a}{year}*{t}*"
+        s = f"{a}{year}{t}"
         if school:
             s += f" [{ref.get('type') or 'Dissertation'}, {school}]"
         s += ". "

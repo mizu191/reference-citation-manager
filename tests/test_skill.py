@@ -78,6 +78,16 @@ class EngineTests(unittest.TestCase):
         self.assertIn("11-19", apa)
         self.assertIn("https://doi.org/10.1000/test", apa)
         self.assertNotIn("https://example.com", apa)
+        self.assertNotIn("*", apa)
+
+    def test_endnote_numeric_type_is_mapped(self):
+        xml = ("<record><rec-number>1</rec-number><ref-type>17</ref-type>"
+               "<title>Alpha</title><secondary-title>Journal</secondary-title>"
+               "<year>2020</year><author><style>Smith, Ann</style></author></record>")
+        refs = ce.parse_library(xml, "endnote")
+        self.assertEqual(refs[0]["type"], "article")
+        self.assertEqual(refs[0]["journal"], "Journal")
+        self.assertEqual(refs[0]["authors"][0]["family"], "Smith")
 
     def test_author_year_sync_and_style_detection(self):
         text = "甲先[2]，乙后[1]。\n\n# 参考文献\n[1] Alpha\n[2] Beta\n"
@@ -155,6 +165,33 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("Alpha", revised)
         result = json.loads((root / "out" / "result.json").read_text(encoding="utf-8"))
         self.assertEqual(result["target_artifact"]["references"]["format"], "apa")
+
+    def test_explicit_key_map_clears_fallback_manual_review(self):
+        root = ROOT / "tests" / "_tmp_explicit_map"
+        root.mkdir(exist_ok=True)
+        (root / "draft.md").write_text("# 示例\n\n方法甲[1]，方法乙[2]。\n", encoding="utf-8")
+        (root / "library.bib").write_text(
+            "@article{alpha, title={Alpha}, author={Smith, Ann}, journal={Journal}, year={2020}}\n"
+            "@article{beta, title={Beta}, author={Jones, Bob}, journal={Journal}, year={2021}}\n",
+            encoding="utf-8")
+        (root / "case.json").write_text('{"case_id":"NO_REF_SECTION"}', encoding="utf-8")
+        argv = ["--case", str(root / "case.json"), "--task", str(root / "none.md"),
+                "--manuscript", str(root / "draft.md"), "--library", str(root / "library.bib"),
+                "--work", str(root / "work"), "--output", str(root / "out")]
+        self.assertEqual(rc.main(argv), 0)
+        queue = json.loads((root / "out" / "review_queue.json").read_text(encoding="utf-8"))
+        decisions = {
+            "bibliography_key_map": {"1": "alpha", "2": "beta"},
+            "claim_reviews": [
+                {"citation_id": q["citation_id"], "key": q["key"], "status": "matched",
+                 "evidence": "题名与论断直接对应", "source_excerpt": q["source_ref"]}
+                for q in queue["claim_reviews"]]}
+        (root / "decisions.json").write_text(json.dumps(decisions), encoding="utf-8")
+        self.assertEqual(rc.main(argv + ["--decisions", str(root / "decisions.json")]), 0)
+        result = json.loads((root / "out" / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["manual_review"], [])
+        self.assertFalse(any("未复核" in u for u in result["uncertainties"]))
 
     def test_claim_review_matches_unique_key_after_id_shift(self):
         result = {"fact_source_map": [
