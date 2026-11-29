@@ -166,7 +166,7 @@ class RunnerTests(unittest.TestCase):
         result = json.loads((root / "out" / "result.json").read_text(encoding="utf-8"))
         self.assertEqual(result["target_artifact"]["references"]["format"], "apa")
 
-    def test_explicit_key_map_clears_fallback_manual_review(self):
+    def test_explicit_key_map_keeps_fallback_provenance_review(self):
         root = ROOT / "tests" / "_tmp_explicit_map"
         root.mkdir(exist_ok=True)
         (root / "draft.md").write_text("# 示例\n\n方法甲[1]，方法乙[2]。\n", encoding="utf-8")
@@ -189,8 +189,9 @@ class RunnerTests(unittest.TestCase):
         (root / "decisions.json").write_text(json.dumps(decisions), encoding="utf-8")
         self.assertEqual(rc.main(argv + ["--decisions", str(root / "decisions.json")]), 0)
         result = json.loads((root / "out" / "result.json").read_text(encoding="utf-8"))
-        self.assertEqual(result["status"], "success")
-        self.assertEqual(result["manual_review"], [])
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(any("无原参考文献区" in r for r in result["manual_review"]))
+        self.assertTrue(all(f["reviewed_by"] == "agent" for f in result["fact_source_map"]))
         self.assertFalse(any("未复核" in u for u in result["uncertainties"]))
 
     def test_claim_review_matches_unique_key_after_id_shift(self):

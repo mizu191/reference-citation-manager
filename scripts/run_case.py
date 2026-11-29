@@ -528,10 +528,6 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         else:
             old_to_key[str(old)] = key
     citations_before = ce.extract_citations(text, "numeric")["groups"]
-    # A complete explicit key map removes the fallback-order ambiguity.
-    cited_old = {str(n) for g in citations_before for n in g["numbers"]}
-    if overrides and cited_old and cited_old.issubset({str(k) for k in overrides}):
-        review[:] = [r for r in review if not r.startswith("稿件无原参考文献区")]
     max_old = max([n for g in citations_before for n in g["numbers"]] +
                   [int(x) for x in old_to_key] + [0])
     text, old_to_key, insertion_errors = apply_insertions(
